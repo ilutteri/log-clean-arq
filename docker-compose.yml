@@ -1,0 +1,47 @@
+# Infraestructura de desarrollo. SQLite no aparece acá: es un archivo local
+# que la API crea sola al arrancar (Database.Migrate en Program.cs).
+services:
+  mongo:
+    image: mongo:7
+    container_name: logistics-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redpanda habla el protocolo de Kafka, así que Confluent.Kafka se conecta sin
+  # cambios. Un solo contenedor, sin Zookeeper, y arranca en segundos.
+  redpanda:
+    image: redpandadata/redpanda:v24.2.7
+    container_name: logistics-redpanda
+    command:
+      - redpanda
+      - start
+      - --smp=1
+      - --memory=1G
+      - --overprovisioned
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
+      # 127.0.0.1 y no localhost: en macOS localhost resuelve primero a ::1 y el
+      # broker solo escucha en IPv4, con lo que el cliente no llega a conectarse.
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:29092,OUTSIDE://127.0.0.1:9092
+    ports:
+      - "9092:9092"
+      - "9644:9644"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mongo-data:
+  redpanda-data:
